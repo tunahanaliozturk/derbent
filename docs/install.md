@@ -96,8 +96,9 @@ with its fix, exits with status 1 when it found one, and leaves every file as it
 The entries point at the absolute path of the `derbent` you ran. init refuses a path that holds a
 character some shell reads specially, such as `$`, `%` or `&`, and if you move the binary later, correct
 the path in each entry, or remove the entries and run init again; `derbent doctor` names a path that is
-gone. Claude Code's hook is written in exec form, which needs Claude Code 2.1.139 or later: init skips an
-older one and says to upgrade it. Codex asks you once, in `/hooks`, to trust a new hook before it runs it.
+gone. Claude Code's hook is written in exec form on two events, `PreToolUse` and `PreSkillShellCommand`,
+and blocks the call when it fails. That needs Claude Code 2.1.332 or later: init skips an older one and
+says to upgrade it. Codex asks you once, in `/hooks`, to trust a new hook before it runs it.
 
 ### By hand
 
@@ -117,11 +118,18 @@ and in `~/.claude/settings.json`:
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "*", "hooks": [ { "type": "command", "command": "derbent gate --agent claude" } ] }
+      { "matcher": "*", "hooks": [ { "type": "command", "command": "derbent gate --agent claude", "onFailure": "block" } ] }
+    ],
+    "PreSkillShellCommand": [
+      { "matcher": "Bash|PowerShell", "hooks": [ { "type": "command", "command": "derbent gate --agent claude", "onFailure": "block" } ] }
     ]
   }
 }
 ```
+
+`"onFailure": "block"` makes Claude Code stop the call when the hook cannot start, crashes or times
+out; without it the call goes on. `PreSkillShellCommand` covers the shell commands a skill runs while it
+loads, which `PreToolUse` hooks are not called for.
 
 **Codex**
 

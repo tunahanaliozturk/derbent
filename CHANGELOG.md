@@ -18,6 +18,15 @@ Notable changes to Derbent, newest first. The format follows
 
 ### Fixed
 
+- Claude Code no longer lets a call through when Derbent's hook cannot start, crashes or times out.
+  `derbent init` now writes `"onFailure": "block"` on the hook, and `derbent doctor` names a hook that
+  lacks it. Before, a moved or deleted `derbent` binary turned the gate off without a word. A hook that
+  an earlier `derbent init` wrote stays as it is: add `"onFailure": "block"` to it by hand, as doctor says.
+- The shell commands a Claude Code skill or command runs while it loads now reach Derbent. Claude Code
+  does not call `PreToolUse` hooks for them, so `derbent init` adds the same hook on
+  `PreSkillShellCommand`, and `derbent doctor` names a setup without one. Run `derbent init --cli claude`
+  again to add it to an existing setup. Both need Claude Code 2.1.332 or later: init skips an older one
+  and says to upgrade it, where the minimum was 2.1.139.
 - `derbent gate --cli copilot` no longer denies every `apply_patch` call as unreadable. Copilot CLI sends
   that tool's patch as raw text, not JSON, and the hook now reads it as `input`, the key the balanced
   preset's patch rules already name. Copilot CLI 1.0.88's hook was checked in real `copilot -p` sessions.
