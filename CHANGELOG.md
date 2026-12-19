@@ -15,6 +15,8 @@ Notable changes to Derbent, newest first. The format follows
   tool definitions can tell the readers from the writers without calling them.
 - `derbent mcp` sends a title, the repository URL and Derbent's mark as the server's icon in its
   `initialize` reply, so clients and directories can show the logo next to the name.
+- The MCP Go SDK moves from 1.8.0 to 1.9.1. The tool definitions Derbent serves, and the pins made of
+  them, are unchanged.
 
 ### Fixed
 
