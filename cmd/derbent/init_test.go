@@ -444,7 +444,8 @@ func TestInitAddsTheSkillHookToAnOlderSetup(t *testing.T) {
 	settings := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, settings, `{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "derbent", "args": ["gate", "--agent", "claude"]}]}]}}`)
 	out, err := initCmd(t, "", "--yes", "--cli", "claude")
-	if err != nil || !strings.Contains(out, "claude: set up; already there: MCP entry derbent, hook") {
+	if err != nil || !strings.Contains(out, "claude: set up; already there: MCP entry derbent, hook") ||
+		!strings.Contains(out, `claude: note: the PreToolUse hook in `) || !strings.Contains(out, `does not set "onFailure": "block"`) {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	var s struct{ Hooks map[string][]json.RawMessage }
@@ -456,6 +457,23 @@ func TestInitAddsTheSkillHookToAnOlderSetup(t *testing.T) {
 	}
 	if out, err = initCmd(t, "", "--yes", "--cli", "claude"); err != nil || !strings.Contains(out, "claude: already set up") {
 		t.Fatalf("second init: %v\n%s", err, out)
+	}
+}
+
+// A skill hook that matches one shell is the user's to widen: init adds no second one and says so.
+func TestInitSaysToWidenASkillHookThatGatesOneShell(t *testing.T) {
+	home, _ := scratchHome(t)
+	writeFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"derbent": {"command": "derbent", "args": ["mcp", "--agent", "claude"]}}}`)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	const line = `"hooks": [{"type": "command", "command": "derbent", "args": ["gate", "--agent", "claude"], "onFailure": "block"}]`
+	const mine = `{"hooks": {"PreToolUse": [{"matcher": "*", ` + line + `}], "PreSkillShellCommand": [{"matcher": "Bash", ` + line + `}]}}`
+	writeFile(t, settings, mine)
+	out, err := initCmd(t, "", "--yes", "--cli", "claude")
+	if err != nil || !strings.Contains(out, "claude: skipped: ") || !strings.Contains(out, `set its matcher to "Bash|PowerShell"`) {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	if readString(t, settings) != mine {
+		t.Error("settings.json changed")
 	}
 }
 
@@ -641,9 +659,9 @@ func TestInitSeesAHookInTheCLIsOtherFiles(t *testing.T) {
 	}
 }
 
-// Claude Code before 2.1.332 lets a call through when its hook fails, and before 2.1.139 ignores a hook's args, so the hook would
-// decide nothing: init sets nothing up for it and says to upgrade. A version it cannot read is a note.
-func TestInitSkipsAClaudeCodeTooOldForExecForm(t *testing.T) {
+// Claude Code before 2.1.332 lets a call through when its hook fails or a skill runs it, so init sets
+// nothing up for it and says to upgrade. A version it cannot read is a note.
+func TestInitSkipsAClaudeCodeTooOld(t *testing.T) {
 	home, log := scratchHome(t)
 	settings := filepath.Join(home, ".claude", "settings.json")
 	t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "2.1.100 (Claude Code)")

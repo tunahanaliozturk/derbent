@@ -103,6 +103,28 @@ command = "\"C:/Program Files/Derbent/derbent.exe\" gate --agent codex"
 			t.Errorf("%s hook:\n%s\nwant:\n%s", tc.cli, got, tc.hook)
 		}
 	}
+	const skill = `{
+  "PreSkillShellCommand": [
+    {
+      "hooks": [
+        {
+          "args": [
+            "gate",
+            "--agent",
+            "claude"
+          ],
+          "command": "C:/Program Files/Derbent/derbent.exe",
+          "onFailure": "block",
+          "type": "command"
+        }
+      ],
+      "matcher": "Bash|PowerShell"
+    }
+  ]
+}`
+	if got := claudeHook(p, bin, SkillEvent, SkillMatcher).Text; got != skill {
+		t.Errorf("Claude Code skill hook:\n%s\nwant:\n%s", got, skill)
+	}
 }
 
 func TestShellWordAndCheckBinary(t *testing.T) {

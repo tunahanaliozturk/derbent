@@ -677,8 +677,8 @@ a first config.
   command runs while it loads, which `PreToolUse` hooks never see. Without `onFailure` Claude Code
   carries out the call when the hook cannot start, exits with a status other than 0 or 2, or times out,
   so a moved binary would turn the gate off silently. On `PreSkillShellCommand` a hook can block a
-  command but not ask about it: Claude Code blocks on an `ask` answer, and Derbent's hook answers allow
-  or deny only, after waiting for the approval like any other call.
+  command but not ask about it: Claude Code blocks on an `ask` answer. Derbent's hook never sends one:
+  it answers allow, deny or nothing, after waiting for the approval like any other call.
 - Claude Code before 2.1.332 has no `PreSkillShellCommand`, before 2.1.295 no `onFailure`, and before
   2.1.139 starts an exec-form hook without its args. init reads `claude --version` and skips an older
   Claude Code, a pre-release of 2.1.332 included, saying to upgrade it; when the version cannot be read or `claude` is not on `PATH`, it goes

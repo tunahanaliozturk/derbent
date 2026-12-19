@@ -66,10 +66,15 @@ func Plan(cli string, p Paths, bin string) (changes []Change, done []string, err
 		if skillErr != nil {
 			return nil, nil, skillErr
 		}
-		if slices.ContainsFunc(skill, Entry.RunsGate) {
-			done = append(done, "hook on "+SkillEvent)
-		} else {
+		skill = slices.DeleteFunc(skill, func(h Entry) bool { return !h.RunsGate() })
+		switch {
+		case len(skill) == 0:
 			changes = append(changes, claudeHook(p, bin, SkillEvent, SkillMatcher))
+		case !slices.ContainsFunc(skill, Entry.GatesBothShells):
+			return nil, nil, fmt.Errorf("%w: the one on %s in %s matches %q, so the commands a skill runs with the other shell are not gated; set its matcher to %q and run derbent init again",
+				ErrNarrowHook, SkillEvent, skill[0].File, skill[0].Matcher, SkillMatcher)
+		default:
+			done = append(done, "hook on "+SkillEvent)
 		}
 	}
 	for _, c := range changes {

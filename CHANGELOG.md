@@ -18,10 +18,11 @@ Notable changes to Derbent, newest first. The format follows
 
 ### Fixed
 
-- Claude Code no longer lets a call through when Derbent's hook cannot start, crashes or times out.
+- Claude Code no longer lets a call through when Derbent's hook cannot start or times out.
   `derbent init` now writes `"onFailure": "block"` on the hook, and `derbent doctor` names a hook that
   lacks it. Before, a moved or deleted `derbent` binary turned the gate off without a word. A hook that
-  an earlier `derbent init` wrote stays as it is: add `"onFailure": "block"` to it by hand, as doctor says.
+  an earlier `derbent init` wrote stays as it is: add `"onFailure": "block"` to it by hand, as init and
+  doctor both say.
 - The shell commands a Claude Code skill or command runs while it loads now reach Derbent. Claude Code
   does not call `PreToolUse` hooks for them, so `derbent init` adds the same hook on
   `PreSkillShellCommand`, and `derbent doctor` names a setup without one. Run `derbent init --cli claude`

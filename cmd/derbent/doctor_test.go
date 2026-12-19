@@ -296,7 +296,15 @@ func TestDoctorNamesEachProblem(t *testing.T) {
 		}, []string{"claude: no PreSkillShellCommand hook runs derbent gate", "derbent init --cli claude"}},
 		{"a skill hook that matches one shell", func(t *testing.T, home string) {
 			replaceIn(t, filepath.Join(home, ".claude", "settings.json"), `"Bash|PowerShell"`, `"Bash"`)
-		}, []string{`claude: the PreSkillShellCommand hook in `, `matches only "Bash"`}},
+		}, []string{`claude: the PreSkillShellCommand hook in `, `matches "Bash"`, `Bash|PowerShell`}},
+		{"a skill hook that lets the command run when it fails", func(t *testing.T, home string) {
+			writeFile(t, filepath.Join(home, ".claude", "settings.json"),
+				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude"], "onFailure": "block"}]}], "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude"]}]}]}}`)
+		}, []string{"claude: the PreSkillShellCommand hook in ", "does not set onFailure to block"}},
+		{"a skill hook under another agent", func(t *testing.T, home string) {
+			writeFile(t, filepath.Join(home, ".claude", "settings.json"),
+				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude"], "onFailure": "block"}]}], "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "reviewer", "--cli", "claude"], "onFailure": "block"}]}]}}`)
+		}, []string{"claude: the PreSkillShellCommand hook says --agent reviewer and the PreToolUse hook --agent claude"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, _ := scratchHome(t)
@@ -350,6 +358,9 @@ func TestDoctorPassesWhatIsNotAProblem(t *testing.T) {
 			path := filepath.Join(home, "hook.toml")
 			writeFile(t, path, "[approvals]\ntimeout = \"20s\"\n\n[[rule]]\naction = \"allow\"\n")
 			withCopilotHookConfig(t, home, path)
+		}},
+		{"a skill hook that names the shells in another order", func(t *testing.T, home string) {
+			replaceIn(t, filepath.Join(home, ".claude", "settings.json"), `"Bash|PowerShell"`, `"PowerShell|Monitor|Bash"`)
 		}},
 		{"hooks in shell form that block the call when they fail", func(t *testing.T, home string) {
 			line := `"hooks": [{"type": "command", "command": "\"` + bin + `\" gate --agent claude", "onFailure": "block"}]`

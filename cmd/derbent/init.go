@@ -94,6 +94,11 @@ func runInit(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 				if errors.Is(pl.err, setup.ErrNarrowHook) {
 					pl.skip, pl.err = pl.err.Error(), nil // widening the user's hook is the user's call
 				}
+				if cli == "claude" && pl.err == nil {
+					for _, hook := range setup.ClaudeFailOpen(p) {
+						pl.notes = append(pl.notes, "the "+hook+` does not set "onFailure": "block", so Claude Code lets a call through when the hook cannot start or times out: add it to the hook yourself, since derbent init never edits an entry it finds`)
+					}
+				}
 				for _, file := range setup.Unchecked(cli, p) {
 					pl.notes = append(pl.notes, "could not read "+file+" as JSON, so it was not checked for a derbent gate hook: if it holds one, remove one of the two")
 				}
