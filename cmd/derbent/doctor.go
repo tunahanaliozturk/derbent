@@ -277,7 +277,7 @@ func checkCLI(ctx context.Context, r *report, cli, dir string, defaults func() d
 		r.note("codex: Codex runs a new hook only after you trust it in /hooks")
 	}
 	if current {
-		checkSkillHook(r, p)
+		checkSkillHook(r, p, gates[0])
 	}
 
 	var bins []string
@@ -401,22 +401,28 @@ func checkOnFailure(r *report, h setup.Entry, event string) {
 
 // checkSkillHook checks Claude Code's hook on setup.SkillEvent: without one, the shell commands a skill
 // or a command runs while it loads never reach Derbent, since PreToolUse hooks are not called for them.
-func checkSkillHook(r *report, p setup.Paths) {
+// Of several it checks the one that covers both shells, and it must name the agent that pre, the
+// PreToolUse hook, names, or a skill's commands are decided under another agent's rules.
+func checkSkillHook(r *report, p setup.Paths, pre setup.Entry) {
 	hooks, err := setup.SkillHooks(p)
 	if err != nil {
 		return // checkCLI already named the file that does not parse
 	}
-	i := slices.IndexFunc(hooks, setup.Entry.RunsGate)
-	if i < 0 {
+	hooks = slices.DeleteFunc(hooks, func(h setup.Entry) bool { return !h.RunsGate() })
+	if len(hooks) == 0 {
 		r.problem("derbent init --cli claude", "claude: no %s hook runs derbent gate, so the shell commands a skill runs while it loads are not gated", setup.SkillEvent)
 		return
 	}
-	h := hooks[i]
+	h := hooks[max(0, slices.IndexFunc(hooks, setup.Entry.GatesBothShells))]
 	r.ok("claude: the %s hook in %s runs %s", setup.SkillEvent, h.File, strings.Join(h.Words(), " "))
-	if !h.GatesEveryTool() && h.Matcher != setup.SkillMatcher {
-		r.problem(fmt.Sprintf("set its matcher to %q", setup.SkillMatcher), "claude: the %s hook in %s matches only %q, and skills run commands with Bash and PowerShell", setup.SkillEvent, h.File, h.Matcher)
+	if !h.GatesBothShells() {
+		r.problem(fmt.Sprintf("set its matcher to %q", setup.SkillMatcher), "claude: the %s hook in %s matches %q, and skills run commands with Bash and PowerShell, so one shell's commands are not gated", setup.SkillEvent, h.File, h.Matcher)
 	}
 	checkOnFailure(r, h, setup.SkillEvent)
+	agent, _ := h.Flag("--agent")
+	if preAgent, _ := pre.Flag("--agent"); agent != preAgent {
+		r.problem("use the same --agent in both", "claude: the %s hook says --agent %s and the PreToolUse hook --agent %s, so a skill's commands are decided under another agent's rules", setup.SkillEvent, agent, preAgent)
+	}
 }
 
 // cannotStart says why program cannot be started, or "" when it can: a path must name a regular file,

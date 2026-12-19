@@ -182,6 +182,14 @@ func (e Entry) GatesEveryTool() bool {
 	return e.Matcher == "" || e.Matcher == "*" || e.Matcher == ".*"
 }
 
+// GatesBothShells reports whether a hook on SkillEvent runs for both tools that run a skill's shell
+// commands: it matches every tool, or its matcher is a list of names with Bash and PowerShell in it.
+// ponytail: a regular expression that happens to match both, such as "Bash.*|Power.*", reads as narrow.
+func (e Entry) GatesBothShells() bool {
+	names := strings.Split(e.Matcher, "|")
+	return e.GatesEveryTool() || slices.Contains(names, "Bash") && slices.Contains(names, "PowerShell")
+}
+
 // BlocksOnFailure reports whether Claude Code blocks the call when this hook cannot start, exits with a
 // status other than 0 or 2, prints output it cannot read, or times out. Without it the call goes on.
 func (e Entry) BlocksOnFailure() bool { return e.OnFail == "block" }
@@ -449,6 +457,24 @@ func SkillHooks(p Paths) ([]Entry, error) {
 		hooks, _ := root["hooks"].(map[string]any)
 		return objects(hooks[SkillEvent])
 	}, false)
+}
+
+// ClaudeFailOpen names, as "<event> hook in <file>", each derbent gate hook of Claude Code that does
+// not set onFailure to block, so a call goes on when the hook fails. A file that does not parse names
+// none: Hooks reports it.
+func ClaudeFailOpen(p Paths) []string {
+	var out []string
+	pre, _ := Hooks("claude", p)
+	skill, _ := SkillHooks(p)
+	for event, hooks := range map[string][]Entry{"PreToolUse": pre, SkillEvent: skill} {
+		for _, h := range hooks {
+			if h.RunsGate() && !h.BlocksOnFailure() {
+				out = append(out, event+" hook in "+h.File)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // namedGroups finds the PreToolUse groups in Antigravity CLI's map of hook names to their events,
