@@ -25,18 +25,23 @@ func TestAddedTextIsGolden(t *testing.T) {
 			"claude",
 			`claude mcp add --scope user derbent -- "C:/Program Files/Derbent/derbent.exe" mcp --agent claude`,
 			`{
-  "hooks": [
+  "PreToolUse": [
     {
-      "args": [
-        "gate",
-        "--agent",
-        "claude"
+      "hooks": [
+        {
+          "args": [
+            "gate",
+            "--agent",
+            "claude"
+          ],
+          "command": "C:/Program Files/Derbent/derbent.exe",
+          "onFailure": "block",
+          "type": "command"
+        }
       ],
-      "command": "C:/Program Files/Derbent/derbent.exe",
-      "type": "command"
+      "matcher": "*"
     }
-  ],
-  "matcher": "*"
+  ]
 }`,
 		},
 		{

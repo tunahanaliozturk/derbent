@@ -672,9 +672,16 @@ a first config.
   `<`, `>` or a control character is refused: some shell reads the first five even inside double quotes,
   and a CLI installed as a `.cmd` shim, as npm installs them, runs through cmd.exe, which reads `&`, `^`,
   `|`, `<` and `>` in an argument Go quotes only when it holds a space.
-- Claude Code before 2.1.139 starts an exec-form hook without its args, so the hook would decide
-  nothing. init reads `claude --version` and skips an older Claude Code, a pre-release of 2.1.139
-  included, saying to upgrade it; when the version cannot be read or `claude` is not on `PATH`, it goes
+- Claude Code gets the hook on two events, each with `"onFailure": "block"`: `PreToolUse` for every
+  tool, and `PreSkillShellCommand`, matching `Bash|PowerShell`, for the shell commands a skill or a
+  command runs while it loads, which `PreToolUse` hooks never see. Without `onFailure` Claude Code
+  carries out the call when the hook cannot start, exits with a status other than 0 or 2, or times out,
+  so a moved binary would turn the gate off silently. On `PreSkillShellCommand` a hook can block a
+  command but not ask about it: Claude Code blocks on an `ask` answer, and Derbent's hook answers allow
+  or deny only, after waiting for the approval like any other call.
+- Claude Code before 2.1.332 has no `PreSkillShellCommand`, before 2.1.295 no `onFailure`, and before
+  2.1.139 starts an exec-form hook without its args. init reads `claude --version` and skips an older
+  Claude Code, a pre-release of 2.1.332 included, saying to upgrade it; when the version cannot be read or `claude` is not on `PATH`, it goes
   on with a note. For Codex it says that the new hook runs only after the user trusts it in `/hooks`.
 - init never replaces or removes an entry: an MCP entry named `derbent`, or a hook that runs
   `derbent gate` in any form, leaves that part as it is. It looks for such a hook in every user-level file
@@ -704,8 +711,9 @@ a first config.
   outside Windows; that the hook's timeout, as set or the CLI's default (600 seconds for Claude Code and
   Codex, 30 for Copilot CLI and Antigravity CLI), is above `[approvals] timeout` in the config the hook
   loads, its own `--config` or else the default config, whatever doctor's `--config` names; that both use
-  the same `--agent`; that `--cli` is given when the agent is not the CLI's name; for a Claude Code hook
-  in exec form, that `claude --version` is 2.1.139 or later; and for Codex, that every `${env:NAME}` in
+  the same `--agent`; that `--cli` is given when the agent is not the CLI's name; for Claude Code, that
+  `claude --version` is 2.1.332 or later, that the hook sets `onFailure` to `block`, and that a hook on
+  `PreSkillShellCommand` runs `derbent gate` for both shells and sets it too; and for Codex, that every `${env:NAME}` in
   the config its MCP entry loads, chosen the same way, is in the entry's `env_vars` or `env`.
 - For Derbent, doctor checks that its config, the default one or the one its `--config` names, exists and
   loads as the hook loads it. With `--config`, the default config is checked as well once a hook, or

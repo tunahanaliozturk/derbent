@@ -47,7 +47,7 @@ func runFakeCLI(cli string, args []string) int {
 	if cli == "claude" && slices.Equal(args, []string{"--version"}) {
 		v := os.Getenv("DERBENT_TEST_FAKE_CLAUDE_VERSION")
 		if v == "" {
-			v = "2.1.283 (Claude Code)"
+			v = "2.1.332 (Claude Code)"
 		}
 		fmt.Println(v)
 		return 0
@@ -278,6 +278,7 @@ func TestInitSetsUpEveryCLI(t *testing.T) {
 			Hooks   []struct {
 				Type, Command string
 				Args          []string
+				OnFailure     string
 			}
 		}
 	}
@@ -287,8 +288,14 @@ func TestInitSetsUpEveryCLI(t *testing.T) {
 	if s.Model != "opus" || len(s.Hooks["PostToolUse"]) != 1 || len(s.Hooks["PreToolUse"]) != 1 {
 		t.Fatalf("settings.json = %+v", s)
 	}
-	if h := s.Hooks["PreToolUse"][0]; h.Matcher != "*" || h.Hooks[0].Command != bin || !slices.Equal(h.Hooks[0].Args, []string{"gate", "--agent", "claude"}) {
-		t.Errorf("Claude Code hook = %+v", h)
+	for event, matcher := range map[string]string{"PreToolUse": "*", "PreSkillShellCommand": "Bash|PowerShell"} {
+		if len(s.Hooks[event]) != 1 {
+			t.Fatalf("settings.json has %d %s groups, want 1", len(s.Hooks[event]), event)
+		}
+		h := s.Hooks[event][0]
+		if h.Matcher != matcher || h.Hooks[0].Command != bin || !slices.Equal(h.Hooks[0].Args, []string{"gate", "--agent", "claude"}) || h.Hooks[0].OnFailure != "block" {
+			t.Errorf("Claude Code %s hook = %+v", event, h)
+		}
 	}
 	if b := backupsOf(t, settings); len(b) != 1 || readString(t, b[0]) != settingsBefore {
 		t.Errorf("settings.json copies = %v, want one holding the file as it was", b)
@@ -415,7 +422,8 @@ func TestInitLeavesAnExistingEntryAlone(t *testing.T) {
 	home, log := scratchHome(t)
 	writeFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"derbent": {"command": "derbent", "args": ["mcp", "--agent", "claude"]}}}`)
 	settings := filepath.Join(home, ".claude", "settings.json")
-	const mine = `{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "\"C:/Program Files/Derbent/derbent.exe\" gate --agent claude"}]}]}}`
+	const line = `"hooks": [{"type": "command", "command": "\"C:/Program Files/Derbent/derbent.exe\" gate --agent claude"}]`
+	const mine = `{"hooks": {"PreToolUse": [{"matcher": "*", ` + line + `}], "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", ` + line + `}]}}`
 	writeFile(t, settings, mine)
 	out, err := initCmd(t, "", "--yes", "--cli", "claude")
 	if err != nil || !strings.Contains(out, "claude: already set up") {
@@ -426,6 +434,28 @@ func TestInitLeavesAnExistingEntryAlone(t *testing.T) {
 	}
 	if _, statErr := os.Stat(log); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Errorf("a CLI command ran: %s", readString(t, log))
+	}
+}
+
+// A setup made before init wrote a hook on a skill's shell commands gets that hook and nothing else.
+func TestInitAddsTheSkillHookToAnOlderSetup(t *testing.T) {
+	home, _ := scratchHome(t)
+	writeFile(t, filepath.Join(home, ".claude.json"), `{"mcpServers": {"derbent": {"command": "derbent", "args": ["mcp", "--agent", "claude"]}}}`)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	writeFile(t, settings, `{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "derbent", "args": ["gate", "--agent", "claude"]}]}]}}`)
+	out, err := initCmd(t, "", "--yes", "--cli", "claude")
+	if err != nil || !strings.Contains(out, "claude: set up; already there: MCP entry derbent, hook") {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	var s struct{ Hooks map[string][]json.RawMessage }
+	if err = json.Unmarshal([]byte(readString(t, settings)), &s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Hooks["PreToolUse"]) != 1 || len(s.Hooks["PreSkillShellCommand"]) != 1 {
+		t.Errorf("settings.json hooks = %s", readString(t, settings))
+	}
+	if out, err = initCmd(t, "", "--yes", "--cli", "claude"); err != nil || !strings.Contains(out, "claude: already set up") {
+		t.Fatalf("second init: %v\n%s", err, out)
 	}
 }
 
@@ -611,14 +641,14 @@ func TestInitSeesAHookInTheCLIsOtherFiles(t *testing.T) {
 	}
 }
 
-// Claude Code before 2.1.139 ignores a hook's args and would start derbent with none, so the hook would
+// Claude Code before 2.1.332 lets a call through when its hook fails, and before 2.1.139 ignores a hook's args, so the hook would
 // decide nothing: init sets nothing up for it and says to upgrade. A version it cannot read is a note.
 func TestInitSkipsAClaudeCodeTooOldForExecForm(t *testing.T) {
 	home, log := scratchHome(t)
 	settings := filepath.Join(home, ".claude", "settings.json")
 	t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "2.1.100 (Claude Code)")
 	out, err := initCmd(t, "", "--yes", "--cli", "claude")
-	if err != nil || !strings.Contains(out, "claude: skipped: Claude Code 2.1.100 is older than 2.1.139") || !strings.Contains(out, "upgrade it") {
+	if err != nil || !strings.Contains(out, "claude: skipped: Claude Code 2.1.100 is older than 2.1.332") || !strings.Contains(out, "upgrade it") {
 		t.Fatalf("old Claude Code: %v\n%s", err, out)
 	}
 	if _, statErr := os.Stat(settings); !errors.Is(statErr, fs.ErrNotExist) {
@@ -627,9 +657,9 @@ func TestInitSkipsAClaudeCodeTooOldForExecForm(t *testing.T) {
 	if _, statErr := os.Stat(log); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Errorf("a CLI command ran: %s", readString(t, log))
 	}
-	t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "2.1.139-beta.1 (Claude Code)") // a pre-release comes before its release
+	t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "2.1.332-beta.1 (Claude Code)") // a pre-release comes before its release
 	out, err = initCmd(t, "", "--yes", "--cli", "claude")
-	if err != nil || !strings.Contains(out, "claude: skipped: Claude Code 2.1.139-beta.1 is older than 2.1.139") {
+	if err != nil || !strings.Contains(out, "claude: skipped: Claude Code 2.1.332-beta.1 is older than 2.1.332") {
 		t.Fatalf("pre-release Claude Code: %v\n%s", err, out)
 	}
 	t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "claude, some build")
@@ -700,7 +730,7 @@ func TestInitNotesTheVersionTheHookNeedsWhenClaudeIsNotOnPATH(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := initCmd(t, "", "--yes", "--cli", "claude")
-	if err != nil || !strings.Contains(out, "claude: note: claude is not on PATH, so its version was not checked; the hook init writes needs Claude Code 2.1.139 or later") {
+	if err != nil || !strings.Contains(out, "claude: note: claude is not on PATH, so its version was not checked; the hook init writes needs Claude Code 2.1.332 or later") {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	if !strings.Contains(readString(t, filepath.Join(home, ".claude", "settings.json")), "gate") {

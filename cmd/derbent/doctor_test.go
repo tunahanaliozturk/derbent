@@ -128,7 +128,7 @@ func TestDoctorPassesACleanSetupMadeByInit(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"ok      claude: Claude Code 2.1.283 passes a hook its args",
+		"ok      claude: Claude Code 2.1.332 blocks a call when its hook fails",
 		"note    codex: Codex runs a new hook only after you trust it in /hooks",
 	} {
 		if !strings.Contains(out, want) {
@@ -179,7 +179,7 @@ func TestDoctorNamesEachProblem(t *testing.T) {
 		}, []string{"claude: the hook says --agent claude and the MCP entry --agent reviewer"}},
 		{"an agent name without --cli", func(t *testing.T, home string) {
 			writeFile(t, filepath.Join(home, ".claude", "settings.json"),
-				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude-work"]}]}]}}`)
+				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude-work"], "onFailure": "block"}]}], "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude-work"], "onFailure": "block"}]}]}}`)
 			if err := setJSONServer(filepath.Join(home, ".claude.json"), "derbent", bin, []string{"mcp", "--agent", "claude-work"}); err != nil {
 				t.Fatal(err)
 			}
@@ -278,9 +278,25 @@ func TestDoctorNamesEachProblem(t *testing.T) {
 			hookStartLimit = time.Nanosecond
 			t.Cleanup(func() { hookStartLimit = limit })
 		}, []string{"derbent: ", "version did not finish within 1ns"}},
-		{"a Claude Code too old for the exec-form hook", func(t *testing.T, _ string) {
+		{"a Claude Code too old to block a call when its hook fails", func(t *testing.T, _ string) {
+			t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "2.1.331 (Claude Code)")
+		}, []string{"claude: Claude Code 2.1.331 is older than 2.1.332", "claude update"}},
+		{"an old Claude Code with a hook in shell form", func(t *testing.T, home string) {
 			t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "2.1.100 (Claude Code)")
-		}, []string{"claude: Claude Code 2.1.100 is older than 2.1.139", "claude update"}},
+			writeFile(t, filepath.Join(home, ".claude", "settings.json"),
+				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "\"`+bin+`\" gate --agent claude"}]}]}}`)
+		}, []string{"claude: Claude Code 2.1.100 is older than 2.1.332", "claude update"}},
+		{"a hook that lets the call through when it fails", func(t *testing.T, home string) {
+			writeFile(t, filepath.Join(home, ".claude", "settings.json"),
+				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude"]}]}], "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude"], "onFailure": "block"}]}]}}`)
+		}, []string{"claude: the PreToolUse hook in ", `does not set onFailure to block`, `add "onFailure": "block"`}},
+		{"no hook on a skill's shell commands", func(t *testing.T, home string) {
+			writeFile(t, filepath.Join(home, ".claude", "settings.json"),
+				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "`+bin+`", "args": ["gate", "--agent", "claude"], "onFailure": "block"}]}]}}`)
+		}, []string{"claude: no PreSkillShellCommand hook runs derbent gate", "derbent init --cli claude"}},
+		{"a skill hook that matches one shell", func(t *testing.T, home string) {
+			replaceIn(t, filepath.Join(home, ".claude", "settings.json"), `"Bash|PowerShell"`, `"Bash"`)
+		}, []string{`claude: the PreSkillShellCommand hook in `, `matches only "Bash"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, _ := scratchHome(t)
@@ -335,10 +351,10 @@ func TestDoctorPassesWhatIsNotAProblem(t *testing.T) {
 			writeFile(t, path, "[approvals]\ntimeout = \"20s\"\n\n[[rule]]\naction = \"allow\"\n")
 			withCopilotHookConfig(t, home, path)
 		}},
-		{"an old Claude Code with a hook in shell form", func(t *testing.T, home string) {
-			t.Setenv("DERBENT_TEST_FAKE_CLAUDE_VERSION", "2.1.100 (Claude Code)")
+		{"hooks in shell form that block the call when they fail", func(t *testing.T, home string) {
+			line := `"hooks": [{"type": "command", "command": "\"` + bin + `\" gate --agent claude", "onFailure": "block"}]`
 			writeFile(t, filepath.Join(home, ".claude", "settings.json"),
-				`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "\"`+bin+`\" gate --agent claude"}]}]}}`)
+				`{"hooks": {"PreToolUse": [{"matcher": "*", `+line+`}], "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", `+line+`}]}}`)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

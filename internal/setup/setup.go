@@ -108,9 +108,19 @@ func Select(list string) ([]string, error) {
 	return slices.DeleteFunc(slices.Clone(CLIs), func(c string) bool { return !slices.Contains(named, c) }), nil
 }
 
-// MinClaudeVersion is the first Claude Code release that reads a hook's args (exec form). An older one
-// starts the command with no arguments, so Derbent's hook would decide nothing.
-const MinClaudeVersion = "2.1.139"
+// MinClaudeVersion is the first Claude Code release with everything the hooks init writes rely on: a
+// hook's args (exec form, 2.1.139), onFailure, which blocks a call when its hook fails (2.1.295), and
+// the PreSkillShellCommand event (2.1.332). An older one lets a call through when the hook cannot start
+// or times out, and runs the shell commands a skill injects without calling a hook.
+const MinClaudeVersion = "2.1.332"
+
+// SkillEvent is the Claude Code hook event before a shell command that a skill or a command runs while
+// it loads, which PreToolUse hooks never see. SkillMatcher is the matcher its docs give for a hook that
+// has to see every one: the two tools that run such commands.
+const (
+	SkillEvent   = "PreSkillShellCommand"
+	SkillMatcher = "Bash|PowerShell"
+)
 
 // versionPattern is a version as Claude Code prints it, with a pre-release suffix such as -beta.1 if
 // there is one.
@@ -161,6 +171,7 @@ type Entry struct {
 	Shell   bool     // Command is a line a shell reads
 	Timeout int      // a hook's timeout in seconds; 0 when it sets none
 	Matcher string   // a hook's matcher, which picks the tools it runs for; empty when it sets none
+	OnFail  string   // Claude Code only: a hook's onFailure, "block" or "continue"; empty when it sets none
 	EnvVars []string // Codex only: the variables the MCP entry passes on to the server or sets for it
 	File    string   // the file the entry came from
 }
@@ -170,6 +181,10 @@ type Entry struct {
 func (e Entry) GatesEveryTool() bool {
 	return e.Matcher == "" || e.Matcher == "*" || e.Matcher == ".*"
 }
+
+// BlocksOnFailure reports whether Claude Code blocks the call when this hook cannot start, exits with a
+// status other than 0 or 2, prints output it cannot read, or times out. Without it the call goes on.
+func (e Entry) BlocksOnFailure() bool { return e.OnFail == "block" }
 
 // EveryToolMatcher is the matcher init writes for cli, which matches every tool.
 func EveryToolMatcher(cli string) string {
@@ -413,7 +428,8 @@ func jsonHooks(file string, groups func(root map[string]any) []map[string]any, c
 				command = w // Codex's hooks.json: the line Codex runs instead of command on Windows
 			}
 			args, execForm := h["args"]
-			out = append(out, Entry{Command: command, Args: stringList(args), Shell: !execForm, Timeout: seconds(h["timeout"]), Matcher: matcher, File: file})
+			onFail, _ := h["onFailure"].(string)
+			out = append(out, Entry{Command: command, Args: stringList(args), Shell: !execForm, Timeout: seconds(h["timeout"]), Matcher: matcher, OnFail: onFail, File: file})
 		}
 	}
 	return out, nil
@@ -424,6 +440,15 @@ func jsonHooks(file string, groups func(root map[string]any) []map[string]any, c
 func eventGroups(root map[string]any) []map[string]any {
 	hooks, _ := root["hooks"].(map[string]any)
 	return objects(hooks["PreToolUse"])
+}
+
+// SkillHooks reads the command hooks Claude Code has at user scope on SkillEvent, in the file init
+// writes. A missing file holds none.
+func SkillHooks(p Paths) ([]Entry, error) {
+	return jsonHooks(p.Hook, func(root map[string]any) []map[string]any {
+		hooks, _ := root["hooks"].(map[string]any)
+		return objects(hooks[SkillEvent])
+	}, false)
 }
 
 // namedGroups finds the PreToolUse groups in Antigravity CLI's map of hook names to their events,

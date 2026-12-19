@@ -196,13 +196,15 @@ func checkCanCreate(r *report, dir, path string) {
 	r.ok("derbent: database %s does not exist yet; the first call creates it", path)
 }
 
-// checkClaudeVersion checks that the claude on PATH passes a hook its args, as the exec-form hook init
-// writes needs. A version it cannot read, or no claude on PATH, is a note.
-func checkClaudeVersion(ctx context.Context, r *report) {
+// checkClaudeVersion checks that the claude on PATH blocks a call whose hook fails and calls a hook
+// before a skill's shell commands, besides passing a hook its args, as the exec-form hook init
+// writes needs, and reports whether it is too old. A version it cannot read, or no claude on PATH, is a
+// note.
+func checkClaudeVersion(ctx context.Context, r *report) (old bool) {
 	const needs = "the hook init writes needs Claude Code " + setup.MinClaudeVersion + " or later"
 	if _, err := exec.LookPath("claude"); err != nil {
 		r.note("claude: claude is not on PATH, so Claude Code's version was not checked; %s", needs)
-		return
+		return false
 	}
 	v, err := setup.ClaudeVersion(ctx)
 	switch {
@@ -210,10 +212,12 @@ func checkClaudeVersion(ctx context.Context, r *report) {
 		r.note("claude: could not read Claude Code's version (%v); %s", err, needs)
 	case setup.VersionBefore(v, setup.MinClaudeVersion):
 		r.problem("upgrade Claude Code: claude update",
-			"claude: Claude Code %s is older than %s, the first that passes a hook its args, so it starts the hook's derbent with no arguments and the hook decides nothing", v, setup.MinClaudeVersion)
+			"claude: Claude Code %s is older than %s, the first that both blocks a call when its hook fails and calls a hook before the shell commands a skill runs as it loads, so calls can pass Derbent unseen", v, setup.MinClaudeVersion)
+		return true
 	default:
-		r.ok("claude: Claude Code %s passes a hook its args", v)
+		r.ok("claude: Claude Code %s blocks a call when its hook fails and calls a hook before a skill's shell commands", v)
 	}
+	return false
 }
 
 // checkCLI checks one CLI's hooks and MCP entries against each other and against the config each loads,
@@ -266,16 +270,22 @@ func checkCLI(ctx context.Context, r *report, cli, dir string, defaults func() d
 			r.problem("run derbent init again after removing the entry, or correct the path in "+e.File, "%s: %s names %s, %s", cli, e.File, e.Program(), why)
 		}
 	}
-	if cli == "claude" && slices.ContainsFunc(gates, func(h setup.Entry) bool { return !h.Shell }) {
-		checkClaudeVersion(ctx, r) // an older Claude Code starts an exec-form hook without its args
-	}
+	// An older Claude Code lets a call through when its hook fails, whatever the hook says, so on one
+	// the upgrade is the only problem named.
+	current := cli == "claude" && len(gates) > 0 && !checkClaudeVersion(ctx, r)
 	if cli == "codex" && len(gates) > 0 {
 		r.note("codex: Codex runs a new hook only after you trust it in /hooks")
+	}
+	if current {
+		checkSkillHook(r, p)
 	}
 
 	var bins []string
 	for _, h := range gates {
 		checkHook(r, cli, h, entry, defaults)
+		if current {
+			checkOnFailure(r, h, "PreToolUse")
+		}
 		if cannotStart(h.Program()) == "" {
 			bins = append(bins, h.Program())
 		}
@@ -376,6 +386,37 @@ func checkHook(r *report, cli string, h, entry setup.Entry, defaults func() derb
 	case agent != cli && (!hasCLI || protocol != cli):
 		r.problem("add --cli "+cli+" to the hook", "%s: the hook's --agent %s is not the CLI's name, so it needs --cli %s to speak the CLI's hook protocol", cli, agent, cli)
 	}
+}
+
+// checkOnFailure reports whether Claude Code blocks the call when the hook h on event fails. Without
+// onFailure block a hook that cannot start, crashes or times out lets every call through.
+func checkOnFailure(r *report, h setup.Entry, event string) {
+	if h.BlocksOnFailure() {
+		r.ok("claude: the %s hook blocks the call when it fails (onFailure is block)", event)
+		return
+	}
+	r.problem(`add "onFailure": "block" to the hook under `+event+" in "+h.File,
+		"claude: the %s hook in %s does not set onFailure to block, so Claude Code lets the call through when the hook cannot start, crashes or times out", event, h.File)
+}
+
+// checkSkillHook checks Claude Code's hook on setup.SkillEvent: without one, the shell commands a skill
+// or a command runs while it loads never reach Derbent, since PreToolUse hooks are not called for them.
+func checkSkillHook(r *report, p setup.Paths) {
+	hooks, err := setup.SkillHooks(p)
+	if err != nil {
+		return // checkCLI already named the file that does not parse
+	}
+	i := slices.IndexFunc(hooks, setup.Entry.RunsGate)
+	if i < 0 {
+		r.problem("derbent init --cli claude", "claude: no %s hook runs derbent gate, so the shell commands a skill runs while it loads are not gated", setup.SkillEvent)
+		return
+	}
+	h := hooks[i]
+	r.ok("claude: the %s hook in %s runs %s", setup.SkillEvent, h.File, strings.Join(h.Words(), " "))
+	if !h.GatesEveryTool() && h.Matcher != setup.SkillMatcher {
+		r.problem(fmt.Sprintf("set its matcher to %q", setup.SkillMatcher), "claude: the %s hook in %s matches only %q, and skills run commands with Bash and PowerShell", setup.SkillEvent, h.File, h.Matcher)
+	}
+	checkOnFailure(r, h, setup.SkillEvent)
 }
 
 // cannotStart says why program cannot be started, or "" when it can: a path must name a regular file,

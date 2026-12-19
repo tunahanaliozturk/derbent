@@ -284,7 +284,7 @@ func claudeCheck(ctx context.Context) (skip, note string) {
 	case err != nil:
 		return "", "could not read Claude Code's version (" + err.Error() + "); " + needs
 	case setup.VersionBefore(v, setup.MinClaudeVersion):
-		return "Claude Code " + v + " is older than " + setup.MinClaudeVersion + ", the first that passes a hook its args, so the hook would decide nothing: upgrade it (claude update) and run derbent init again", ""
+		return "Claude Code " + v + " is older than " + setup.MinClaudeVersion + ", the first that both blocks a call when its hook fails and calls a hook before the shell commands a skill runs as it loads, so calls could pass Derbent unseen: upgrade it (claude update) and run derbent init again", ""
 	}
 	return "", ""
 }

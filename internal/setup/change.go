@@ -33,9 +33,10 @@ type Change struct {
 
 // Plan returns the changes that set cli up with bin, the absolute path of the derbent binary with
 // forward slashes, and names the parts already set up: the MCP entry, when cli has one named derbent,
-// and the hook, when a hook already runs derbent gate for every tool. Where the only gate hooks match
-// some tools, it returns ErrNarrowHook, naming one. It changes nothing. Each file edit is tried against
-// the file as it is, so a file that does not parse, or would not with the change, fails here.
+// and the hook, when a hook already runs derbent gate for every tool; for Claude Code also the hook on
+// SkillEvent. Where the only gate hooks match some tools, it returns ErrNarrowHook, naming one. It
+// changes nothing. Each file edit is tried against the file as it is, so a file that does not parse, or
+// would not with the change, fails here.
 func Plan(cli string, p Paths, bin string) (changes []Change, done []string, err error) {
 	entries, err := MCPEntries(cli, p, "")
 	if err != nil {
@@ -59,6 +60,17 @@ func Plan(cli string, p Paths, bin string) (changes []Change, done []string, err
 			ErrNarrowHook, gates[0].File, gates[0].Matcher, EveryToolMatcher(cli))
 	default:
 		done = append(done, "hook")
+	}
+	if cli == "claude" {
+		skill, skillErr := SkillHooks(p)
+		if skillErr != nil {
+			return nil, nil, skillErr
+		}
+		if slices.ContainsFunc(skill, Entry.RunsGate) {
+			done = append(done, "hook on "+SkillEvent)
+		} else {
+			changes = append(changes, claudeHook(p, bin, SkillEvent, SkillMatcher))
+		}
 	}
 	for _, c := range changes {
 		if c.edit == nil {
@@ -106,21 +118,29 @@ func command(cli, file string, argv []string) Change {
 	return Change{CLI: cli, File: file, Run: argv, Manual: err != nil, Text: strings.Join(words, " ")}
 }
 
-// hookChange adds Derbent's pre-tool hook, in the form each CLI's field is read: exec form for Claude
-// Code, whose hook shell is Git Bash or PowerShell depending on what is installed, and a shell line
-// elsewhere, with a timeout of HookTimeout where the CLI's default is 30 seconds.
+// claudeHook adds Derbent's hook to one Claude Code event: exec form, since Claude Code's hook shell is
+// Git Bash or PowerShell depending on what is installed, and onFailure block, without which Claude Code
+// lets the call through when the hook cannot start, crashes or times out.
+func claudeHook(p Paths, bin, event, matcher string) Change {
+	group := map[string]any{"matcher": matcher, "hooks": []any{map[string]any{
+		"type": "command", "command": bin, "args": []any{"gate", "--agent", "claude"}, "onFailure": "block",
+	}}}
+	return Change{CLI: "claude", File: p.Hook, Text: jsonText(map[string]any{event: []any{group}}), edit: editJSON(p.Hook, func(root map[string]any) error {
+		hooks, err := object(p.Hook, root, "hooks")
+		if err != nil {
+			return err
+		}
+		return appendTo(p.Hook, hooks, event, group)
+	})}
+}
+
+// hookChange adds Derbent's pre-tool hook, in the form each CLI's field is read: claudeHook for Claude
+// Code, and a shell line elsewhere, with a timeout of HookTimeout where the CLI's default is 30 seconds.
 func hookChange(cli string, p Paths, bin string) Change {
 	gate := ShellWord(bin) + " gate --agent " + cli
 	switch cli {
 	case "claude":
-		group := map[string]any{"matcher": "*", "hooks": []any{map[string]any{"type": "command", "command": bin, "args": []any{"gate", "--agent", "claude"}}}}
-		return Change{CLI: cli, File: p.Hook, Text: jsonText(group), edit: editJSON(p.Hook, func(root map[string]any) error {
-			hooks, err := object(p.Hook, root, "hooks")
-			if err != nil {
-				return err
-			}
-			return appendTo(p.Hook, hooks, "PreToolUse", group)
-		})}
+		return claudeHook(p, bin, "PreToolUse", EveryToolMatcher(cli))
 	case "codex":
 		text := "# derbent init added Derbent's pre-tool hook; derbent doctor checks it.\n" +
 			"[[hooks.PreToolUse]]\nmatcher = \".*\"\n\n[[hooks.PreToolUse.hooks]]\ntype = \"command\"\ncommand = " + tomlString(gate) + "\n"

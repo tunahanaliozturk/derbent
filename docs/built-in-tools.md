@@ -41,9 +41,10 @@ since the tools have different names.
 
 The hook fails closed: when it cannot read the call, load the config, open the database or write the
 receipt, it denies the call and says why, so a mistake in the config stops every built-in tool until it
-is fixed. Claude Code documents that a hook it times out on decides nothing, and the call goes on through
-its own permission flow. The other CLIs do not say, and Derbent assumes they behave the same, so the
-hook's timeout must stay above `[approvals] timeout`. Claude Code and Codex give a hook 600 seconds by
+is fixed. A hook that cannot start or times out is the CLI's to handle. For Claude Code the hook init
+writes sets `"onFailure": "block"`, so such a call is blocked; without it Claude Code documents that
+the call goes on through its own permission flow. The other CLIs do not say, and Derbent assumes a hook
+they time out on decides nothing, so the hook's timeout must stay above `[approvals] timeout`. Claude Code and Codex give a hook 600 seconds by
 default; Copilot CLI and Antigravity CLI give it 30, which is why their examples set 120.
 
 The hook protocol follows the agent name; for any other name add `--cli claude`, `codex`, `copilot` or
