@@ -7,6 +7,8 @@
 
 One guarded pass for all your coding agents.
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-tunahanaliozturk-derbent-cc7bd180/badge.svg)](https://www.tensorblock.co/mcp/servers/github-tunahanaliozturk-derbent-cc7bd180)
+
 [![Derbent MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/tunahanaliozturk/derbent/badges/card.svg)](https://glama.ai/mcp/servers/tunahanaliozturk/derbent)
 
 Every tool call that reaches Derbent, MCP or a CLI's built-in tools, is decided by one policy and written
